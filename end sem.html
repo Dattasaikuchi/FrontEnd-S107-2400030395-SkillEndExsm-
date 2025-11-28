@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Course + Event Calendar Demo</title>
+  <style>
+    :root{font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    body{margin:0;padding:20px;background:#f5f7fb;color:#122}
+    h1{font-size:20px;margin:0 0 12px}
+    .container{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+    .card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 6px 18px rgba(20,30,60,0.06)}
+    .muted{color:#556;font-size:13px}
+    /* Courses */
+    .courses-list{list-style:none;padding:0;margin:12px 0 0}
+    .courses-list li{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px}
+    .courses-list li:not(:last-child){margin-bottom:8px}
+    .course-title{font-weight:600}
+    .course-actions button{margin-left:8px}
+    .calendar-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px}
+    .calendar-cell{min-height:80px;padding:6px;border-radius:8px;background:#fbfdff;border:1px solid #eef3fb}
+    .calendar-cell .date{font-size:12px;color:#7a8}
+    .events{margin-top:6px;font-size:13px}
+    .event{background:#eef6ff;padding:4px 6px;border-radius:6px;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    input[type="text"], input[type="date"], select{padding:8px;border-radius:8px;border:1px solid #d6e0f2}
+    button{padding:8px 10px;border-radius:8px;border:0;background:#1f7cff;color:#fff;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid #cfe2ff;color:#123}
+    @media (max-width:900px){.container{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <h1>Course & Event Calendar — Demo</h1>
+  <p class="muted">This single HTML file demonstrates two features implemented on separate branches: <strong>Courses</strong> and <strong>Event Calendar</strong>. See top comment for suggested git commands.</p>
+
+  <div class="container">
+    <!-- Courses Card (feature/course) -->
+    <section class="card" id="courses-card">
+      <h2>Courses</h2>
+      <div class="controls">
+        <input id="course-title-input" placeholder="Course title (e.g., Intro to C)" />
+        <select id="course-level">
+          <option value="Beginner">Beginner</option>
+          <option value="Intermediate">Intermediate</option>
+          <option value="Advanced">Advanced</option>
+        </select>
+        <button id="add-course-btn">Add Course</button>
+      </div>
+
+      <ul id="courses-list" class="courses-list" aria-live="polite"></ul>
+
+      <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center">
+        <div class="muted">Total courses: <span id="courses-count">0</span></div>
+        <div>
+          <button id="export-courses" class="ghost">Export JSON</button>
+          <button id="clear-courses" class="ghost">Clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Calendar Card (feature/event-calendar) -->
+    <section class="card" id="calendar-card">
+      <h2>Event Calendar</h2>
+      <div class="controls">
+        <input id="event-title" placeholder="Event title" />
+        <input id="event-date" type="date" />
+        <button id="add-event-btn">Add Event</button>
+      </div>
+
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+        <div class="muted">Month: <select id="month-select"></select></div>
+        <div>
+          <button id="prev-month" class="ghost">◀ Prev</button>
+          <button id="next-month" class="ghost">Next ▶</button>
+        </div>
+      </div>
+
+      <div id="calendar" class="calendar-grid" aria-live="polite"></div>
+
+      <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center">
+        <div class="muted">Total events: <span id="events-count">0</span></div>
+        <button id="export-events" class="ghost">Export JSON</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /***** Simple in-memory data stores *****/
+    const COURSES_KEY = 'demo_courses_v1';
+    const EVENTS_KEY = 'demo_events_v1';
+
+    // Utility
+    const $ = (s) => document.querySelector(s);
+
+    /***** Courses Feature (simulate changes on feature/course branch) *****/
+    const courseTitleInput = $('#course-title-input');
+    const courseLevel = $('#course-level');
+    const addCourseBtn = $('#add-course-btn');
+    const coursesList = $('#courses-list');
+    const coursesCount = $('#courses-count');
+    const exportCoursesBtn = $('#export-courses');
+    const clearCoursesBtn = $('#clear-courses');
+
+    let courses = JSON.parse(localStorage.getItem(COURSES_KEY) || '[]');
+
+    function renderCourses(){
+      coursesList.innerHTML = '';
+      courses.forEach((c, idx) => {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <div>
+            <div class="course-title">${escapeHtml(c.title)}</div>
+            <div class="muted" style="font-size:12px">${escapeHtml(c.level)} • ${new Date(c.added).toLocaleString()}</div>
+          </div>
+          <div class="course-actions">
+            <button data-idx="${idx}" class="toggle-complete">${c.done? 'Undo' : 'Done'}</button>
+            <button data-idx="${idx}" class="remove-course">Remove</button>
+          </div>
+        `;
+        if(c.done){ li.style.opacity = 0.6; li.style.textDecoration = 'line-through'; }
+        coursesList.appendChild(li);
+      });
+      coursesCount.textContent = courses.length;
+    }
+
+    addCourseBtn.addEventListener('click', ()=>{
+      const title = courseTitleInput.value.trim();
+      if(!title) return alert('Please type a course title');
+      const newCourse = {title, level: courseLevel.value, added: Date.now(), done:false};
+      courses.unshift(newCourse);
+      saveCourses();
+      courseTitleInput.value='';
+      renderCourses();
+    });
+
+    coursesList.addEventListener('click', (e)=>{
+      if(e.target.matches('.remove-course')){
+        const idx = Number(e.target.dataset.idx);
+        courses.splice(idx,1);
+        saveCourses(); renderCourses();
+      }
+      if(e.target.matches('.toggle-complete')){
+        const idx = Number(e.target.dataset.idx);
+        courses[idx].done = !courses[idx].done;
+        saveCourses(); renderCourses();
+      }
+    });
+
+    exportCoursesBtn.addEventListener('click', ()=>{
+      downloadJSON(courses, 'courses.json');
+    });
+    clearCoursesBtn.addEventListener('click', ()=>{
+      if(confirm('Clear all courses?')){ courses = []; saveCourses(); renderCourses(); }
+    });
+
+    function saveCourses(){ localStorage.setItem(COURSES_KEY, JSON.stringify(courses)); }
+
+    /***** Event Calendar Feature (simulate changes on feature/event-calendar branch) *****/
+    const eventTitle = $('#event-title');
+    const eventDate = $('#event-date');
+    const addEventBtn = $('#add-event-btn');
+    const calendarGrid = $('#calendar');
+    const monthSelect = $('#month-select');
+    const prevMonth = $('#prev-month');
+    const nextMonth = $('#next-month');
+    const eventsCount = $('#events-count');
+    const exportEventsBtn = $('#export-events');
+
+    let events = JSON.parse(localStorage.getItem(EVENTS_KEY) || '[]');
+    let current = new Date(); // used to navigate months
+
+    function initMonthSelector(){
+      const monthNames = [...Array(12).keys()].map(i => new Date(0, i).toLocaleString(undefined, {month:'long'}));
+      monthNames.forEach((m, i)=>{
+        const opt = document.createElement('option'); opt.value = i; opt.textContent = m;
+        monthSelect.appendChild(opt);
+      });
+      monthSelect.value = current.getMonth();
+    }
+
+    function renderCalendar(){
+      calendarGrid.innerHTML = '';
+      const year = current.getFullYear();
+      const month = current.getMonth();
+      const firstDay = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month+1, 0).getDate();
+
+      // Fill blanks for first row
+      for(let i=0;i<firstDay;i++){
+        const empty = document.createElement('div'); empty.className='calendar-cell'; calendarGrid.appendChild(empty);
+      }
+
+      for(let d=1; d<=daysInMonth; d++){
+        const dateStr = new Date(year, month, d).toISOString().slice(0,10);
+        const cell = document.createElement('div'); cell.className='calendar-cell';
+        cell.innerHTML = `<div class="date">${d} ${new Date(year,month,d).toLocaleString(undefined,{weekday:'short'})}</div>`;
+        const dayEvents = events.filter(ev => ev.date === dateStr);
+        const eventsWrap = document.createElement('div'); eventsWrap.className='events';
+        dayEvents.forEach(ev => {
+          const evDiv = document.createElement('div'); evDiv.className='event'; evDiv.textContent = ev.title;
+          eventsWrap.appendChild(evDiv);
+        });
+        cell.appendChild(eventsWrap);
+        calendarGrid.appendChild(cell);
+      }
+
+      eventsCount.textContent = events.length;
+    }
+
+    addEventBtn.addEventListener('click', ()=>{
+      const title = eventTitle.value.trim();
+      const date = eventDate.value;
+      if(!title || !date) return alert('Please provide title and date');
+      events.push({title, date});
+      saveEvents();
+      eventTitle.value=''; eventDate.value='';
+      renderCalendar();
+    });
+
+    prevMonth.addEventListener('click', ()=>{ current.setMonth(current.getMonth()-1); monthSelect.value = current.getMonth(); renderCalendar(); });
+    nextMonth.addEventListener('click', ()=>{ current.setMonth(current.getMonth()+1); monthSelect.value = current.getMonth(); renderCalendar(); });
+    monthSelect.addEventListener('change', ()=>{ current.setMonth(Number(monthSelect.value)); renderCalendar(); });
+
+    exportEventsBtn.addEventListener('click', ()=>{ downloadJSON(events, 'events.json'); });
+
+    function saveEvents(){ localStorage.setItem(EVENTS_KEY, JSON.stringify(events)); }
+
+    /***** Small helpers *****/
+    function downloadJSON(obj, filename){
+      const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], {type:'application/json'}));
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+    }
+
+    function escapeHtml(s){ return String(s).replace(/[&<>"']/g, function(m){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[m]}); }
+
+    /***** Init render *****/
+    initMonthSelector();
+    renderCourses();
+    renderCalendar();
+
+    // Expose small debug API in console for quick inspection
+    window.__demo = {courses, events, saveCourses, saveEvents};
+  </script>
+</body>
+</html>
